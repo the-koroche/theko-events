@@ -157,10 +157,12 @@ public class ListenersManager<E extends Event, L extends Listener<E>, T> {
      * @return listeners in dispatch order
      */
     public List<L> getListeners() {
-        return listeners.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .flatMap(entry -> entry.getValue().stream())
-                .collect(Collectors.toUnmodifiableList());
+        synchronized (listenerLock) {
+            return listeners.entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey())
+                    .flatMap(entry -> entry.getValue().stream())
+                    .collect(Collectors.toUnmodifiableList());
+        }
     }
 
     /**
@@ -263,11 +265,13 @@ public class ListenersManager<E extends Event, L extends Listener<E>, T> {
      * @return consumers in dispatch order
      */
     public List<EventConsumer<E, T>> getConsumers() {
-        return consumers.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .flatMap(entry -> entry.getValue().stream())
-                .map(wrapper -> wrapper.consumer)
-                .collect(Collectors.toUnmodifiableList());
+        synchronized (consumerLock) {
+            return consumers.entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey())
+                    .flatMap(entry -> entry.getValue().stream())
+                    .map(wrapper -> wrapper.consumer)
+                    .collect(Collectors.toUnmodifiableList());
+        }
     }
 
     /**
@@ -281,21 +285,23 @@ public class ListenersManager<E extends Event, L extends Listener<E>, T> {
      * @return matching consumers in priority and registration order
      */
     public List<EventConsumer<E, T>> getConsumers(T eventType) {
-        if (eventType == null) {
+        synchronized (consumerLock) {
+            if (eventType == null) {
+                return consumers.entrySet().stream()
+                        .sorted(Map.Entry.comparingByKey())
+                        .flatMap(entry -> entry.getValue().stream())
+                        .filter(wrapper -> wrapper.eventType == null)
+                        .map(wrapper -> wrapper.consumer)
+                        .collect(Collectors.toUnmodifiableList());
+            }
+
             return consumers.entrySet().stream()
                     .sorted(Map.Entry.comparingByKey())
                     .flatMap(entry -> entry.getValue().stream())
-                    .filter(wrapper -> wrapper.eventType == null)
+                    .filter(wrapper -> Objects.equals(wrapper.eventType, eventType)
+                            || wrapper.eventType == null)
                     .map(wrapper -> wrapper.consumer)
                     .collect(Collectors.toUnmodifiableList());
         }
-
-        return consumers.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .flatMap(entry -> entry.getValue().stream())
-                .filter(wrapper -> Objects.equals(wrapper.eventType, eventType)
-                        || wrapper.eventType == null)
-                .map(wrapper -> wrapper.consumer)
-                .collect(Collectors.toUnmodifiableList());
     }
 }
