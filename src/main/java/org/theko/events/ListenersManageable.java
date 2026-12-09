@@ -33,17 +33,22 @@ import java.util.List;
  * Example:
  * <pre>{@code
  * class MyClass implements ListenersManageable<MyEvent, MyListener, String> {
- *     private final EventDispatcher<MyEvent, MyListener, String> dispatcher = new EventDispatcher();
+ *     private final EventDispatcher<MyEvent, MyListener, String> dispatcher =
+ *             new EventDispatcher<>();
  *
  *     @Override
  *     public ListenersManager<MyEvent, MyListener, String> getListenersManager() {
- *         return new ListenersManager<>(dispatcher);
+ *         return dispatcher.getListenersManager();
+ *     }
+ *
+ *     public void fire(String type, MyEvent event) {
+ *         dispatcher.dispatch(type, event);
  *     }
  * }
  *
  * MyClass myClass = new MyClass();
- * // Now MyClass can automatically manage listeners:
  * myClass.addListener(listener);
+ * myClass.fire("updated", event);
  * }</pre>
  *
  * @param <E> the type of event being handled, must extend {@link Event}
@@ -101,7 +106,7 @@ public interface ListenersManageable<E extends Event, L extends Listener<E>, T> 
     }
 
     /**
-     * Removes a listener from all priority levels.
+     * Removes every registration of a listener from all priority levels.
      *
      * @param listener the listener to remove
      * @return {@code true} if the listener was found and removed, {@code false} otherwise
@@ -183,7 +188,7 @@ public interface ListenersManageable<E extends Event, L extends Listener<E>, T> 
     }
 
     /**
-     * Removes an event consumer from all priority levels.
+     * Removes every registration of an event consumer from all event types and priorities.
      *
      * @param consumer the event consumer to remove
      * @return {@code true} if the consumer was found and removed, {@code false} otherwise
@@ -207,7 +212,7 @@ public interface ListenersManageable<E extends Event, L extends Listener<E>, T> 
      * Returns a sorted list of all registered event consumers that match the given event type.
      * <p>
      * The list is sorted by the consumer priority level ({@link ListenerPriority}).
-     * If the event type is {@code null}, all event consumers without an event type are returned.
+     * For a {@code null} event type, only global consumers (registered without a type) are returned.
      *
      * @param eventType the event type to filter by
      * @return a sorted list of all registered event consumers that match the given event type

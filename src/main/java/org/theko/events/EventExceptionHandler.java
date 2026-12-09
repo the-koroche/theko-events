@@ -24,14 +24,21 @@
 
 package org.theko.events;
 
+import java.util.Objects;
+
 /**
- * Handles exceptions thrown during event processing.
- * Supports handler chaining via {@link #andThen(EventExceptionHandler)}.
+ * Callback invoked when a listener or consumer throws during dispatch.
  *
- * @param <E> event type, extends {@link Event}
- * @param <L> listener type, extends {@link Listener}
- * @param <X> exception type to handle
+ * <p>Handlers registered with {@link EventDispatcher#addExceptionHandler(Class,
+ * EventExceptionHandler)} are checked from newest to oldest. A handler that
+ * returns normally marks the exception as handled. If a handler throws, the
+ * dispatcher reports that failure and continues searching for another handler.
  *
+ * @param <E> event type
+ * @param <L> listener type
+ * @param <X> throwable type handled by this callback
+ *
+ * @see EventDispatcher
  * @see Event
  * @see Listener
  *
@@ -44,23 +51,24 @@ public interface EventExceptionHandler<E extends Event, L extends Listener<E>, X
     /**
      * Handles an exception thrown while processing an event.
      *
-     * @param listener listener that was processing the event (may be {@code null})
+     * @param listener listener that was processing the event, or {@code null}
+     *                 when the failure came from an {@link EventConsumer}
      * @param event event being processed
      * @param exception thrown exception
      */
     void handle(L listener, E event, X exception);
 
     /**
-     * Returns a composed handler that executes this handler first,
-     * then the given handler.
+     * Returns a composed handler that invokes this handler and then {@code next}.
      *
-     * @param next next handler
-     * @return composed exception handler
+     * <p>If this handler throws, {@code next} is not invoked.
+     *
+     * @param next handler to invoke after this handler
+     * @return composed handler
+     * @throws NullPointerException if {@code next} is {@code null}
      */
     default EventExceptionHandler<E, L, X> andThen(EventExceptionHandler<E, L, X> next) {
-        if (next == null) {
-            throw new NullPointerException("Next handler must not be null");
-        }
+        Objects.requireNonNull(next, "Next handler must not be null.");
         return (listener, event, exception) -> {
             this.handle(listener, event, exception);
             next.handle(listener, event, exception);
