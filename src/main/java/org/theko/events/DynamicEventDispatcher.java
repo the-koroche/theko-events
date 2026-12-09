@@ -25,33 +25,25 @@
 package org.theko.events;
 
 /**
- * A specialized event dispatcher designed for dynamic, weakly-typed events.
- * <p>
- * Unlike standard strongly-typed dispatchers, this implementation uses {@link DynamicEvent}
- * as a unified event type, allowing data to be passed via key-value pairs without creating
- * explicit subclasses for each event.
- * <p>
- * Events are classified and routed using a {@link String} identifier.
- * <p>
- * Example:
+ * Event dispatcher specialized for {@link DynamicEvent} instances.
+ *
+ * <p>Events are routed by string identifiers. Dynamic events avoid the need for
+ * a dedicated event subclass when a key/value payload is sufficient.
+ *
  * <pre>{@code
  * DynamicEventDispatcher dispatcher = new DynamicEventDispatcher();
+ * dispatcher.addConsumer("message", (type, event) ->
+ *         System.out.println(event.get("message")));
  *
- * dispatcher.addConsumer("message", (type, event) -> {
- * System.out.println("Message: " + event.get("message"));
- * });
- *
- * dispatcher.dispatch("message", new DynamicEvent()
- * .with("message", "Hello world!"));
+ * dispatcher.dispatch("message", new DynamicEvent().with("message", "Hello"));
  * }</pre>
  *
  * @see DynamicEvent
  * @see EventDispatcher
- * @see Listener
  *
  * @author Theko
  * @since 3.2.0
  */
-public class DynamicEventDispatcher extends
-        EventDispatcher<DynamicEvent, Listener<DynamicEvent>, String> {
+public class DynamicEventDispatcher
+        extends EventDispatcher<DynamicEvent, Listener<DynamicEvent>, String> {
 }

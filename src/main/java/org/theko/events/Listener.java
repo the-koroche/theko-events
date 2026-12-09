@@ -25,19 +25,19 @@
 package org.theko.events;
 
 /**
- * Base interface for event listeners.
- * <p>
- * Implementations may define additional handler methods that can be
- * bound to event types using {@link EventMap}.
+ * Marker interface for objects that receive events.
  *
- * @param <E> event type, extends {@link Event}
+ * <p>Implementations declare handler methods and bind them to event
+ * classification keys through an {@link EventMap}. A listener can be
+ * registered with an {@link EventDispatcher} at a chosen
+ * {@link ListenerPriority}.
+ *
+ * @param <E> event type accepted by this listener
  *
  * @see Event
  * @see EventMap
  * @see EventConsumer
  * @see EventDispatcher
- * @see ListenerPriority
- * @see ListenersManager
  *
  * @author Theko
  * @since 1.0

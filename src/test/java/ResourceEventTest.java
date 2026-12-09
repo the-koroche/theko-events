@@ -1,4 +1,5 @@
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -92,6 +93,30 @@ class ResourceEventTest {
 
         dispatcher.dispatch("used", new ResourceEvent(resource));
         assertTrue(called[0]);
+        assertTrue(resource.hasUsed);
+    }
+
+    @Test
+    void closedEventIsDispatched() {
+        var dispatcher = createDispatcher();
+        var resource = new Resource();
+        resource.open();
+
+        boolean[] called = { false };
+        dispatcher.addListener(new ResourceListener() {
+            @Override
+            public void onClosed(ResourceEvent event) {
+                called[0] = true;
+                assertSame(resource, event.getResource());
+                assertFalse(event.getResource().opened);
+            }
+        });
+
+        resource.close();
+        dispatcher.dispatch("closed", new ResourceEvent(resource));
+
+        assertTrue(called[0]);
+        assertFalse(resource.opened);
     }
 
     @Test

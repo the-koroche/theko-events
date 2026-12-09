@@ -25,50 +25,44 @@
 package org.theko.events;
 
 /**
- * Represents a priority for event listeners.
- * <p>
- * The priority determines the order in which listeners are executed:
- * lower values are executed before higher values.
- * <p>
- * Instances are immutable and comparable. You can compare priorities
- * using {@link Comparable#compareTo(Object)}, for example to sort listeners
- * in execution order.
- * <p>
- * Predefined standard priorities are provided as public constants:
- * {@link #CRITICAL}, {@link #HIGH}, {@link #NORMAL}, {@link #LOW}, {@link #LOWEST}.
- * Custom priorities can also be created with any non-negative integer value.
+ * Immutable numeric priority used to order listeners and consumers.
  *
- * @see Comparable
+ * <p>Lower numeric values execute earlier. The standard priorities are
+ * {@link #CRITICAL} (0), {@link #HIGH} (25), {@link #NORMAL} (50),
+ * {@link #LOW} (75), and {@link #LOWEST} (100). Custom non-negative values
+ * may be supplied to the constructor.
+ *
  * @see Listener
  * @see EventDispatcher
+ * @see ListenersManager
  *
  * @author Theko
  * @since 1.0
  */
 public class ListenerPriority implements Comparable<ListenerPriority> {
 
-    /** Critical priority. Has priority value of 0 */
+    /** Critical priority (0). */
     public static final ListenerPriority CRITICAL = new ListenerPriority(0);
 
-    /** High priority. Has priority value of 25 */
+    /** High priority (25). */
     public static final ListenerPriority HIGH = new ListenerPriority(25);
 
-    /** Normal priority. Has priority value of 50 */
+    /** Normal priority (50). */
     public static final ListenerPriority NORMAL = new ListenerPriority(50);
 
-    /** Low priority. Has priority value of 75 */
+    /** Low priority (75). */
     public static final ListenerPriority LOW = new ListenerPriority(75);
 
-    /** Lowest priority. Has priority value of 100 */
+    /** Lowest priority (100). */
     public static final ListenerPriority LOWEST = new ListenerPriority(100);
 
     private final int priority;
 
     /**
-     * Creates a new listener priority with the given priority.
-     * <p>
-     * Priorities with lower priorities are executed first.
-     * @param priority the priority value, must be non-negative
+     * Creates a priority with the supplied numeric value.
+     *
+     * @param priority non-negative priority value; lower values execute earlier
+     * @throws IllegalArgumentException if priority is negative
      */
     public ListenerPriority(int priority) {
         if (priority < 0) {
@@ -78,56 +72,75 @@ public class ListenerPriority implements Comparable<ListenerPriority> {
     }
 
     /**
-     * Returns the priority of this listener as an integer priority.
-     * <p>
-     * Lower priorities indicate higher priority (i.e. listeners with lower priorities are executed first).
-     * @return the priority of this listener
+     * Returns the numeric priority.
+     *
+     * @return numeric priority
      */
     public int getPriority() {
         return priority;
     }
 
+    /**
+     * Compares this priority with another by numeric value.
+     *
+     * @param other priority to compare
+     * @return a negative value, zero, or a positive value as this priority is
+     *         lower than, equal to, or higher than the other priority
+     */
     @Override
-    public int compareTo(ListenerPriority o) {
-        return Integer.compare(priority, o.priority);
+    public int compareTo(ListenerPriority other) {
+        return Integer.compare(priority, other.priority);
     }
 
+    /**
+     * Compares priorities by numeric value.
+     *
+     * @param object object to compare
+     * @return {@code true} when the other object has the same priority value
+     */
     @Override
-    public boolean equals(Object obj) {
-        if (this == obj) return true;
-        if (obj == null || getClass() != obj.getClass()) return false;
-        ListenerPriority that = (ListenerPriority) obj;
+    public boolean equals(Object object) {
+        if (this == object) {
+            return true;
+        }
+        if (object == null || getClass() != object.getClass()) {
+            return false;
+        }
+        ListenerPriority that = (ListenerPriority) object;
         return priority == that.priority;
     }
 
+    /**
+     * Returns the hash code derived from the numeric priority.
+     *
+     * @return hash code
+     */
     @Override
     public int hashCode() {
         return Integer.hashCode(priority);
     }
 
     /**
-     * Returns a string representation of this listener priority.
-     * <p>
-     * Returns one of the following strings based on the priority value:
-     * <ul>
-     * <li>"CRITICAL" for priority 0</li>
-     * <li>"HIGH" for priority 25</li>
-     * <li>"NORMAL" for priority 50</li>
-     * <li>"LOW" for priority 75</li>
-     * <li>"LOWEST" for priority 100</li>
-     * <li>"CUSTOM(" + priority + ")" for custom priorities</li>
-     * </ul>
-     * @return a string representation of this listener priority
+     * Returns the standard priority name or a custom-value representation.
+     *
+     * @return {@code CRITICAL}, {@code HIGH}, {@code NORMAL}, {@code LOW},
+     *         {@code LOWEST}, or {@code CUSTOM(n)}
      */
     @Override
     public String toString() {
-        switch(priority) {
-            case 0: return "CRITICAL";
-            case 25: return "HIGH";
-            case 50: return "NORMAL";
-            case 75: return "LOW";
-            case 100: return "LOWEST";
-            default: return "CUSTOM(" + priority + ")";
+        switch (priority) {
+            case 0:
+                return "CRITICAL";
+            case 25:
+                return "HIGH";
+            case 50:
+                return "NORMAL";
+            case 75:
+                return "LOW";
+            case 100:
+                return "LOWEST";
+            default:
+                return "CUSTOM(" + priority + ")";
         }
     }
 }

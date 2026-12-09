@@ -24,25 +24,20 @@
 
 package org.theko.events;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Represents a dynamic, weakly-typed event container that stores data as key-value pairs.
- * <p>
- * This class is designed to be used with {@link DynamicEventDispatcher} when creating
- * explicit subclasses for every single event type is impractical or unnecessary.
- * <p>
- * It provides a fluent API via the {@link #with(String, Object)} method for convenient
- * inline initialization.
+ * An event with a mutable string-keyed payload.
  *
- * <p>
- * Example:
- * <pre>{@code
- * DynamicEvent event = new DynamicEvent()
- * .with("userId", "12345")
- * .with("action", "login");
- * }</pre>
+ * <p>Use this event when defining a dedicated {@link Event} subclass would be
+ * unnecessary. Payload values are stored as {@link Object}; callers are
+ * responsible for checking or converting their types.
+ *
+ * <p>Individual {@link #put(String, Object)} and {@link #get(String)} operations
+ * are thread-safe. This does not make mutable payload values themselves
+ * thread-safe.
  *
  * @see DynamicEventDispatcher
  * @see Event
@@ -52,36 +47,36 @@ import java.util.Map;
  */
 public class DynamicEvent extends Event {
 
-    private final Map<String, Object> data = new HashMap<>();
+    private final Map<String, Object> data =
+            Collections.synchronizedMap(new HashMap<>());
 
     /**
-     * Adds a key-value pair to the event data and returns this instance for method chaining.
+     * Stores a value and returns this event for method chaining.
      *
-     * @param key   the data key
-     * @param value the data value
-     * @return this {@code DynamicEvent} instance
+     * @param key payload key; may be {@code null}
+     * @param value payload value; may be {@code null}
+     * @return this event
      */
     public DynamicEvent with(String key, Object value) {
-        this.put(key, value);
+        put(key, value);
         return this;
     }
 
     /**
-     * Associates the specified value with the specified key in this event.
+     * Stores or replaces a payload value.
      *
-     * @param key   the data key
-     * @param value the data value
+     * @param key payload key; may be {@code null}
+     * @param value payload value; may be {@code null}
      */
     public void put(String key, Object value) {
         data.put(key, value);
     }
 
     /**
-     * Returns the value to which the specified key is mapped,
-     * or {@code null} if this event contains no mapping for the key.
+     * Returns the payload value associated with a key.
      *
-     * @param key the data key
-     * @return the value associated with the key, or {@code null}
+     * @param key payload key
+     * @return stored value, or {@code null} if no value is associated with the key
      */
     public Object get(String key) {
         return data.get(key);

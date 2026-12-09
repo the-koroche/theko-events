@@ -25,16 +25,22 @@
 package org.theko.events;
 
 /**
- * Consumes events of a specific type.
- * <p>
- * Implementations process dispatched event and may call {@link Event#consume()}
- * to stop further handling.
+ * Functional callback for processing dispatched events.
  *
- * @param <E> event type, extends {@link Event}
- * @param <T> classification type for event routing
+ * <p>A consumer can be registered for one event classification or globally.
+ * Global consumers receive events dispatched with any type and are also the
+ * only consumers invoked by {@code dispatch(null, event)}.
+ *
+ * <p>Consumers are invoked after regular listeners. They run synchronously on
+ * the dispatching thread and may call {@link Event#consume()} to stop further
+ * propagation.
+ *
+ * @param <E> event type
+ * @param <T> event classification type
  *
  * @see Event
  * @see EventDispatcher
+ * @see Listener
  *
  * @author Theko
  * @since 1.0
@@ -43,9 +49,9 @@ package org.theko.events;
 public interface EventConsumer<E extends Event, T> extends Listener<E> {
 
     /**
-     * Processes the given event.
+     * Processes an event.
      *
-     * @param type event classification key, may be {@code null}
+     * @param type event classification key; {@code null} for a global consumer
      * @param event event instance
      */
     void consume(T type, E event);

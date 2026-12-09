@@ -24,11 +24,13 @@
 
 package org.theko.events;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 /**
- * Abstract base class for all events.
- * <p>
- * Events are immutable data carriers with a creation timestamp.
- * They support consumption via `consume()` to prevent further propagation.
+ * Base class for events dispatched by {@link EventDispatcher}.
+ *
+ * <p>Each event records its creation time and has an atomic consumed state.
+ * Event subclasses should keep their own payload immutable where practical.
  *
  * @see EventDispatcher
  * @see EventConsumer
@@ -40,69 +42,56 @@ package org.theko.events;
 public abstract class Event {
 
     private final long timestamp;
-    private volatile boolean isConsumed = false;
+    private final AtomicBoolean consumed = new AtomicBoolean();
 
     /**
-     * Creates a new event with the current timestamp.
+     * Creates an event and records the current system time in milliseconds.
      */
     protected Event() {
-        timestamp = System.currentTimeMillis();
+        this.timestamp = System.currentTimeMillis();
     }
 
     /**
-     * Retrieves the creation timestamp of this event in milliseconds.
-     * <p>
-     * This is the time when this event was created, not when it was dispatched.
+     * Returns the time at which this event was created.
      *
-     * @return the creation timestamp of this event in milliseconds.
+     * @return creation timestamp in milliseconds since the Unix epoch
      */
     public long getTimestamp() {
         return timestamp;
     }
 
     /**
-     * Marks this event as consumed.
-     * <p>
-     * If this event has not been consumed yet, this method sets the consumed flag to true
-     * and returns true. Otherwise, it returns false.
-     * <p>
-     * Consuming an event prevents it from being further propagated to other listeners and consumers.
+     * Atomically marks this event as consumed.
      *
-     * @return true if the event was successfully marked as consumed, false otherwise.
+     * <p>Only the first call changes the state and returns {@code true}. A
+     * consumed event is not delivered to subsequent listeners or consumers
+     * during dispatch.
+     *
+     * @return {@code true} only for the call that changes the state
      */
     public boolean consume() {
-        if (!isConsumed) {
-            isConsumed = true;
-            return true;
-        }
-        return false;
+        return consumed.compareAndSet(false, true);
     }
 
     /**
-     * Indicates whether this event has been consumed or not.
-     * <p>
-     * A consumed event will not be propagated to other listeners.
+     * Returns whether this event has been consumed.
      *
-     * @return true if this event has been consumed, false otherwise.
+     * @return {@code true} if consumption has been requested
      */
     public boolean isConsumed() {
-        return isConsumed;
+        return consumed.get();
     }
 
     /**
-     * Returns a string representation of this event.
-     * <p>
-     * The returned string will be in the format "Event{timestamp=<i>timestamp</i>, isConsumed=<i>isConsumed</i>}"
-     * where <code>timestamp</code> is the creation timestamp of this event and
-     * <code>isConsumed</code> indicates whether this event has been consumed or not.
+     * Returns a diagnostic representation of this event.
      *
-     * @return a string representation of this event.
+     * @return event timestamp and current consumed state
      */
     @Override
     public String toString() {
         return "Event{" +
                 "timestamp=" + timestamp +
-                ", isConsumed=" + isConsumed +
+                ", isConsumed=" + isConsumed() +
                 '}';
     }
 }

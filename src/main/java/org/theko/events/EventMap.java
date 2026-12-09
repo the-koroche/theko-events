@@ -28,44 +28,37 @@ import java.util.HashMap;
 import java.util.function.BiConsumer;
 
 /**
- * A type-safe map that binds event classification keys to their handlers.
- * <p>
- * {@code EventMap} is a simple {@link HashMap} wrapper used by the event system
- * to associate an event type (key) with the logic that delivers the event
- * to a listener.
+ * Mutable builder map that associates event classification keys with listener handlers.
  *
- * <p>
- * It does not perform dispatching by itself — it only stores handler mappings.
- * The actual invocation is done by {@link EventDispatcher}.
+ * <p>An {@code EventMap} does not dispatch events. It only stores mappings that
+ * are later installed on an {@link EventDispatcher} with
+ * {@link EventDispatcher#setEventMap(java.util.Map)}.
  *
  * <pre>{@code
- * EventMap<ResourceEvent, ResourceListener, ResourceEventType> eventMap = new EventMap<>();
+ * EventMap<MyEvent, MyListener, String> map = new EventMap<>();
+ * map.put("opened", MyListener::onOpened);
  *
- * eventMap.put(ResourceEventType.OPENED, ResourceListener::onOpened);
- * eventMap.put(ResourceEventType.CLOSED, ResourceListener::onClosed);
- *
- * BiConsumer<ResourceListener, ResourceEvent> handler = eventMap.get(eventType);
- * if (handler != null) {
- *     handler.handle(listener, event);
- * }
+ * dispatcher.setEventMap(map);
  * }</pre>
  *
- * <p><strong>Thread safety:</strong>
- * This class is not thread-safe. Synchronization must be handled externally
- * if used concurrently.
+ * <p><strong>Thread safety:</strong> this class extends {@link HashMap} and is
+ * not thread-safe. Configure it before passing it to the dispatcher. The
+ * dispatcher copies the map when {@code setEventMap} is called.
  *
  * @param <E> event type
  * @param <L> listener type
  * @param <T> event classification key type
  *
- * @see HashMap
- * @see BiConsumer
- * @see EventDispatcher
- * @see Listener
  * @see Event
+ * @see Listener
+ * @see EventDispatcher
+ * @see BiConsumer
  *
  * @author Theko
  * @since 1.0
  */
-public class EventMap<E extends Event, L extends Listener<E>, T> extends HashMap<T, BiConsumer<L, E>> {
+public class EventMap<E extends Event, L extends Listener<E>, T>
+        extends HashMap<T, BiConsumer<L, E>> {
+
+    private static final long serialVersionUID = 1L;
 }

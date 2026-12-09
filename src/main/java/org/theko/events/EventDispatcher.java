@@ -24,135 +24,129 @@
 
 package org.theko.events;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.ListIterator;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiConsumer;
 
 /**
- * Central dispatcher for events, listeners, and consumers in an event-driven system.
- * <p>
- * Responsible for dispatching events, processing uncaught exceptions, and event mapping.
- * <p><strong>This class is thread-safe, and dispatching events executes on a caller thread</strong>
+ * Dispatches events to registered listeners and consumers.
  *
- * @param <E> event type, extends {@link Event}
- * @param <L> listener type, extends {@link Listener}
- * @param <T> classification type for event routing
+ * <p>Listeners are invoked first, in ascending priority order. Consumers are
+ * invoked afterward, also in ascending priority order. A consumed event stops
+ * further propagation. Dispatch runs synchronously on the calling thread.
+ *
+ * <p>Registration, event-map replacement, and exception-handler registration
+ * are safe to perform concurrently with dispatch.
+ *
+ * @param <E> event type
+ * @param <L> listener type
+ * @param <T> event classification type
  *
  * @see Event
  * @see Listener
  * @see EventConsumer
  * @see EventExceptionHandler
  * @see ListenerPriority
+ * @see ListenersManager
  *
  * @author Theko
  * @since 1.0
  */
-public class EventDispatcher<E extends Event, L extends Listener<E>, T> implements ListenersManageable<E, L, T> {
+public class EventDispatcher<E extends Event, L extends Listener<E>, T>
+        implements ListenersManageable<E, L, T> {
 
-    private final EventExceptionHandler<E, L, Throwable> DEFAULT_EXCEPTION_HANDLER = new EventExceptionHandler<>() {
-        @Override
-        public void handle(L listener, E event, Throwable exception) {
-            boolean isConsumer = listener == null; // Consumer is anonymous type, so always null
+    private final EventExceptionHandler<E, L, Throwable> defaultExceptionHandler =
+            new EventExceptionHandler<E, L, Throwable>() {
+                @Override
+                public void handle(L listener, E event, Throwable exception) {
+                    boolean isConsumer = listener == null;
+                    String source = isConsumer ? "consumer" : listener.getClass().getSimpleName();
+                    String message = String.format(
+                            "Unhandled exception in %s, event: %s, exception: %s",
+                            source, event.getClass().getSimpleName(),
+                            exception.getClass().getSimpleName());
+                    logUnhandledException(message, exception);
+                }
+            };
 
-            String message = "Unhandled exception in %s, event: %s, exception: %s";
-            String callerName = isConsumer ? "consumer" : listener.getClass().getSimpleName();
-            message = String.format(message, callerName, event.getClass().getSimpleName(), exception.getClass().getSimpleName());
+    private final ListenersManager<E, L, T> listenersManager = new ListenersManager<>();
+    private volatile Map<T, BiConsumer<L, E>> eventMap = Collections.emptyMap();
+    private final List<ExceptionHandlerWrapper<?>> exceptionHandlers =
+            new CopyOnWriteArrayList<>();
 
-            logUnhandledException(message, exception);
+    private class ExceptionHandlerWrapper<X extends Throwable> {
+        private final EventExceptionHandler<E, L, X> handler;
+        private final Class<X> exceptionType;
+
+        private ExceptionHandlerWrapper(
+                EventExceptionHandler<E, L, X> handler, Class<X> exceptionType) {
+            this.handler = handler;
+            this.exceptionType = exceptionType;
         }
-    };
+
+        private boolean canHandle(Throwable exception) {
+            return exceptionType.isInstance(exception);
+        }
+
+        @SuppressWarnings("unchecked")
+        private void handle(L listener, E event, Throwable exception) {
+            handler.handle(listener, event, (X) exception);
+        }
+    }
 
     /**
-     * Logs unhandled exceptions that occur during event dispatching.
-     * <p>
-     * Default implementation prints the message and stack trace to {@code System.err}.
-     * @param message the message to log
-     * @param exception the exception that was thrown
+     * Creates a dispatcher with a default exception handler that writes unhandled
+     * listener and consumer exceptions to {@code System.err}.
+     */
+    public EventDispatcher() {
+        addExceptionHandler(Throwable.class, defaultExceptionHandler);
+    }
+
+    /**
+     * Writes an unhandled dispatch exception. Subclasses may override this method
+     * to integrate another logging system.
+     *
+     * @param message diagnostic message
+     * @param exception exception thrown by a listener or consumer
      */
     protected void logUnhandledException(String message, Throwable exception) {
         System.err.println(message);
         exception.printStackTrace(System.err);
     }
 
-    /* Listener management */
-    // Provides access to listener management operations for this dispatcher.
-    private final ListenersManager<E, L, T> listenersManager = new ListenersManager<>();
-
-    /* Event dispatching */
-    // Mapping from event types to their corresponding handlers.
-    private final Map<T, BiConsumer<L, E>> eventMap = new ConcurrentHashMap<>();
-
-    // Registered exception handlers in registration order (last registered = first called).
-    private final List<ExceptionHandlerWrapper<?>> exceptionHandlers = new CopyOnWriteArrayList<>();
-
     /**
-     * Internal wrapper class that associates an {@link EventExceptionHandler}
-     * with the specific exception type it can handle.
+     * Atomically replaces all event-handler mappings with an immutable snapshot
+     * of the supplied map.
      *
-     * @param <X> the type of exception this handler can process
-     */
-    private class ExceptionHandlerWrapper<X extends Throwable> {
-
-        // The wrapped exception handler instance
-        final EventExceptionHandler<E, L, X> handler;
-
-        // The exception type this handler can process
-        final Class<X> exceptionType;
-
-        ExceptionHandlerWrapper(EventExceptionHandler<E, L, X> handler, Class<X> exceptionType) {
-            this.handler = handler;
-            this.exceptionType = exceptionType;
-        }
-
-        // Checks if the given exception is of the type this handler can handle
-        boolean canHandle(Throwable exception) {
-            return exceptionType.isInstance(exception);
-        }
-
-        // Handles the exception using the wrapped handler with proper type casting
-        @SuppressWarnings("unchecked")
-        void handle(L listener, E event, Throwable exception) {
-            handler.handle(listener, event, (X) exception);
-        }
-    }
-
-    /**
-     * Creates a new event dispatcher with the default exception handler.
-     */
-    public EventDispatcher() {
-        addExceptionHandler(Throwable.class, DEFAULT_EXCEPTION_HANDLER);
-    }
-
-    /**
-     * Replaces the current event mapping with the specified map.
-     * <p>
-     * This method completely replaces the existing event handler mappings with
-     * the provided map. Existing mappings are cleared before adding the new ones.
+     * <p>Changes made to the supplied map after this method returns do not affect
+     * this dispatcher. The supplied map must not be modified by another thread
+     * while this method is copying it.
      *
-     * @param map the new event mapping to use, must not be {@code null}
-     * @throws NullPointerException if the provided map is {@code null}
+     * @param map event type to listener-handler mappings
+     * @throws NullPointerException if map is {@code null} or contains a null key/value
      */
     public void setEventMap(Map<T, BiConsumer<L, E>> map) {
-        eventMap.clear();
-        eventMap.putAll(map);
+        Objects.requireNonNull(map, "Event map must not be null.");
+        eventMap = Map.copyOf(map);
     }
 
     /**
-     * Creates a new empty {@link EventMap} with compatible type parameters.
+     * Creates an empty event map compatible with this dispatcher.
      *
-     * @return a new empty event map configured for this dispatcher's types
-     * @see #setEventMap(Map)
+     * @return a new event map
      */
     public EventMap<E, L, T> createEventMap() {
-        return new EventMap<E, L, T>();
+        return new EventMap<>();
     }
 
     /**
-     * Returns the listener manager for this dispatcher.
+     * Returns the listener manager used by this dispatcher.
      *
-     * @return the listener manager instance, never null
+     * @return this dispatcher's listener manager
      */
     @Override
     public ListenersManager<E, L, T> getListenersManager() {
@@ -160,93 +154,92 @@ public class EventDispatcher<E extends Event, L extends Listener<E>, T> implemen
     }
 
     /**
-     * Registers an exception handler for a specific exception type.
-     * <p>
-     * If a handler already exists for the specified exception type, it is replaced
-     * with the new handler. Exception handlers are invoked in reverse registration order
-     * (last registered, first called) until one successfully handles the exception.
+     * Registers an exception handler for the specified exception type.
      *
-     * @param <X> the type of exception to handle
-     * @param exceptionType the class object representing the exception type
-     * @param handler the exception handler to register
-     * @throws NullPointerException if either exceptionType or handler is {@code null}
+     * <p>Handlers are checked in reverse registration order: the most recently
+     * registered matching handler runs first. Registering another handler for
+     * the same exception class replaces the previous registration. The default
+     * {@code Throwable} handler is installed by the constructor and runs last.
+     *
+     * @param <X> exception type handled by the callback
+     * @param exceptionType exception class
+     * @param handler callback
+     * @throws NullPointerException if either argument is {@code null}
      */
-    public <X extends Throwable> void addExceptionHandler(
-            Class<X> exceptionType,
-            EventExceptionHandler<E, L, X> handler) {
+    public synchronized <X extends Throwable> void addExceptionHandler(
+            Class<X> exceptionType, EventExceptionHandler<E, L, X> handler) {
+        Objects.requireNonNull(exceptionType, "Exception type must not be null.");
+        Objects.requireNonNull(handler, "Exception handler must not be null.");
 
         exceptionHandlers.removeIf(wrapper -> wrapper.exceptionType.equals(exceptionType));
         exceptionHandlers.add(new ExceptionHandlerWrapper<>(handler, exceptionType));
     }
 
     /**
-     * Dispatches an event to all registered listeners and consumers.
-     * <p>
-     * Listeners are processed in priority order, and event consumption is respected.
-     * If an exception is thrown during event processing, it is routed to the associated exception handler.
-     * If no exception handler is registered for the exception type, the stack trace is printed.
-     * <p>
-     * If eventType is null, then only consumers are processed.
+     * Dispatches an event synchronously.
      *
-     * @param eventType the event classification key to filter consumers by, or null for no filtering
-     * @param event the event to dispatch
+     * <p>For a non-null event type, the mapped handler is invoked for each listener
+     * in priority order. Consumers registered globally or for the matching type
+     * are then invoked. For a null event type, listeners are skipped and only
+     * global consumers are invoked.
      *
-     * @throws NullPointerException if event is null
+     * <p>Consumption stops propagation immediately. Exceptions thrown by handlers
+     * are passed to the registered exception-handler chain; dispatch continues
+     * with the next listener or consumer unless the event was consumed.
+     *
+     * @param eventType classification key, or {@code null} for global consumers only
+     * @param event event instance
+     * @throws NullPointerException if event is {@code null}
      */
     public void dispatch(T eventType, E event) {
-        if (event == null) throw new NullPointerException("Event is null.");
-        BiConsumer<L, E> handler = (eventType == null) ? null : eventMap.get(eventType);
+        Objects.requireNonNull(event, "Event must not be null.");
 
-        if (eventType != null) {
-            // Process listeners in priority order
+        Map<T, BiConsumer<L, E>> currentEventMap = eventMap;
+        BiConsumer<L, E> handler = eventType == null ? null : currentEventMap.get(eventType);
+
+        if (eventType != null && handler != null) {
             for (L listener : listenersManager.getListeners()) {
-                if (handler == null || event.isConsumed()) break;
-                if (listener == null) continue;
+                if (event.isConsumed()) {
+                    break;
+                }
                 try {
                     handler.accept(listener, event);
-                } catch (Throwable ex) {
-                    handleException(listener, event, ex);
+                } catch (Throwable exception) {
+                    handleException(listener, event, exception);
                 }
             }
         }
 
-        // Process consumers for the specific event type
         for (EventConsumer<E, T> consumer : listenersManager.getConsumers(eventType)) {
+            if (event.isConsumed()) {
+                break;
+            }
             try {
-                if (event.isConsumed()) break;
-                if (consumer == null) continue;
                 consumer.consume(eventType, event);
-            } catch (Throwable ex) {
-                handleException(null, event, ex);
+            } catch (Throwable exception) {
+                handleException(null, event, exception);
             }
         }
     }
 
-    /*
-     * Handles an exception thrown while processing an event.
-     *
-     * Iterates through the list of registered exception handlers in reverse registration order
-     * (last registered, first called) until one successfully handles the exception.
-     * If no exception handler can handle the exception, the stack trace is printed.
-     */
     private void handleException(L listener, E event, Throwable exception) {
-        boolean handled = false;
+        ListIterator<ExceptionHandlerWrapper<?>> iterator =
+                exceptionHandlers.listIterator(exceptionHandlers.size());
+        while (iterator.hasPrevious()) {
+            ExceptionHandlerWrapper<?> wrapper = iterator.previous();
+            if (!wrapper.canHandle(exception)) {
+                continue;
+            }
 
-        for (ExceptionHandlerWrapper<?> wrapper : exceptionHandlers) {
-            if (wrapper.canHandle(exception)) {
-                try {
-                    wrapper.handle(listener, event, exception);
-                    handled = true;
-                    break;
-                } catch (Throwable ex) {
-                    System.err.println("Exception handler failed: " + ex.getMessage());
-                    ex.printStackTrace();
-                }
+            try {
+                wrapper.handle(listener, event, exception);
+                return;
+            } catch (Throwable handlerException) {
+                System.err.println("Exception handler failed: " + handlerException.getMessage());
+                handlerException.printStackTrace(System.err);
             }
         }
 
-        if (!handled) {
-            exception.printStackTrace(System.err);
-        }
+        exception.printStackTrace(System.err);
     }
 }
