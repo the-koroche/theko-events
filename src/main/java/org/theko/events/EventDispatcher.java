@@ -24,11 +24,11 @@
 
 package org.theko.events;
 
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiConsumer;
 
@@ -74,7 +74,7 @@ public class EventDispatcher<E extends Event, L extends Listener<E>, T>
             };
 
     private final ListenersManager<E, L, T> listenersManager = new ListenersManager<>();
-    private final Map<T, BiConsumer<L, E>> eventMap = new ConcurrentHashMap<>();
+    private volatile Map<T, BiConsumer<L, E>> eventMap = Collections.emptyMap();
     private final List<ExceptionHandlerWrapper<?>> exceptionHandlers =
             new CopyOnWriteArrayList<>();
 
@@ -119,15 +119,19 @@ public class EventDispatcher<E extends Event, L extends Listener<E>, T>
     }
 
     /**
-     * Replaces all event-handler mappings with a copy of the supplied map.
+     * Atomically replaces all event-handler mappings with an immutable snapshot
+     * of the supplied map.
+     *
+     * <p>Changes made to the supplied map after this method returns do not affect
+     * this dispatcher. The supplied map must not be modified by another thread
+     * while this method is copying it.
      *
      * @param map event type to listener-handler mappings
-     * @throws NullPointerException if map is {@code null}
+     * @throws NullPointerException if map is {@code null} or contains a null key/value
      */
     public void setEventMap(Map<T, BiConsumer<L, E>> map) {
         Objects.requireNonNull(map, "Event map must not be null.");
-        eventMap.clear();
-        eventMap.putAll(map);
+        eventMap = Map.copyOf(map);
     }
 
     /**
@@ -190,7 +194,8 @@ public class EventDispatcher<E extends Event, L extends Listener<E>, T>
     public void dispatch(T eventType, E event) {
         Objects.requireNonNull(event, "Event must not be null.");
 
-        BiConsumer<L, E> handler = eventType == null ? null : eventMap.get(eventType);
+        Map<T, BiConsumer<L, E>> currentEventMap = eventMap;
+        BiConsumer<L, E> handler = eventType == null ? null : currentEventMap.get(eventType);
 
         if (eventType != null && handler != null) {
             for (L listener : listenersManager.getListeners()) {
