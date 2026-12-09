@@ -24,22 +24,27 @@
 
 package org.theko.events;
 
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 /**
- * Central manager for listeners and event consumers.
- * <p>
- * This class is responsible for registering, unregistering, and retrieving listeners
- * and event consumers, as well as managing their priority levels.
+ * Manages listener and consumer registrations for an event dispatcher.
  *
- * @param <E> the type of event being handled, must extend {@link Event}
- * @param <L> the type of listener being managed, must extend {@link Listener}
- * @param <T> the classification type used for event routing
+ * <p>Registrations are grouped by {@link ListenerPriority}. Items with a lower
+ * numeric priority are returned first, and items with equal priorities retain
+ * their registration order.
+ *
+ * <p>Registration and removal operations are thread-safe. Retrieval methods
+ * return immutable snapshots, so dispatch can proceed without holding the
+ * manager's registration lock.
+ *
+ * @param <E> event type
+ * @param <L> listener type
+ * @param <T> event classification type
  *
  * @see Listener
  * @see EventConsumer
@@ -52,94 +57,104 @@ public class ListenersManager<E extends Event, L extends Listener<E>, T> {
 
     private static final ListenerPriority DEFAULT_PRIORITY = ListenerPriority.NORMAL;
 
-    // Listeners grouped by priority (CRITICAL to LOW).
-    private final Map<ListenerPriority, List<L>> listeners = new ConcurrentHashMap<>();
+    private final Map<ListenerPriority, CopyOnWriteArrayList<L>> listeners =
+            new ConcurrentHashMap<>();
+    private final Map<ListenerPriority, CopyOnWriteArrayList<EventConsumerWrapper>> consumers =
+            new ConcurrentHashMap<>();
 
-    // Event consumers grouped by priority, wrapped for event type association.
-    private final Map<ListenerPriority, List<EventConsumerWrapper>> consumers = new ConcurrentHashMap<>();
+    private final Object listenerLock = new Object();
+    private final Object consumerLock = new Object();
 
-    // Lookup map from original consumer to wrapper, for efficient removal.
-    private final Map<EventConsumer<E, T>, EventConsumerWrapper> consumerWrappers = new ConcurrentHashMap<>();
-
-    /*
-     * Internal wrapper class that associates an {@link EventConsumer} with its
-     * specific event type.
+    /**
+     * Associates a consumer with the event classification for which it is registered.
      */
-    private class EventConsumerWrapper {
+    private final class EventConsumerWrapper {
+        private final EventConsumer<E, T> consumer;
+        private final T eventType;
 
-        // The wrapped event consumer instance
-        final EventConsumer<E, T> consumer;
-
-        // The event type this consumer is registered for
-        final T eventType;
-
-        EventConsumerWrapper(EventConsumer<E, T> consumer, T eventType) {
+        private EventConsumerWrapper(EventConsumer<E, T> consumer, T eventType) {
             this.consumer = consumer;
             this.eventType = eventType;
         }
     }
 
     /**
-     * Creates a new instance of {@link ListenersManager}.
+     * Creates an empty listener manager.
      */
     public ListenersManager() {
     }
 
     /**
-     * Registers a listener with the specified priority level.
-     * <p>
-     * Listeners with higher priority will receive events before listeners with lower priority.
-     * Multiple listeners with the same priority are processed in registration order.
+     * Registers a listener at the specified priority.
      *
-     * @param priority the priority level for the listener
-     * @param listener the listener to register, must not be {@code null}
-     * @throws NullPointerException if the listener or priority is {@code null}
+     * <p>The same listener instance may be registered more than once. Each
+     * registration is retained until {@link #removeListener(Listener)} is called.
+     *
+     * @param priority listener priority
+     * @param listener listener instance
+     * @throws NullPointerException if either argument is {@code null}
      */
     public void addListener(ListenerPriority priority, L listener) {
-        if (listener == null) throw new NullPointerException("Listener is null.");
-        listeners.computeIfAbsent(priority, k -> new LinkedList<>()).add(listener);
+        Objects.requireNonNull(priority, "Priority must not be null.");
+        Objects.requireNonNull(listener, "Listener must not be null.");
+
+        synchronized (listenerLock) {
+            listeners.computeIfAbsent(priority, ignored -> new CopyOnWriteArrayList<>())
+                    .add(listener);
+        }
     }
 
     /**
-     * Registers a listener with {@link ListenerPriority#NORMAL} priority.
+     * Registers a listener at {@link ListenerPriority#NORMAL}.
      *
-     * @param listener the listener to register, must not be {@code null}
-     * @throws NullPointerException if the listener is {@code null}
+     * @param listener listener instance
+     * @throws NullPointerException if listener is {@code null}
      */
     public void addListener(L listener) {
         addListener(DEFAULT_PRIORITY, listener);
     }
 
     /**
-     * Checks if a listener is currently registered.
+     * Checks whether a listener has at least one registration.
      *
-     * @param listener the listener to check
-     * @return {@code true} if the listener is registered, {@code false} otherwise
+     * @param listener listener instance
+     * @return {@code true} if the listener is registered
      */
     public boolean hasListener(L listener) {
-        return listeners.values().stream()
-                .filter(Objects::nonNull)
-                .anyMatch(list -> list.contains(listener));
+        if (listener == null) {
+            return false;
+        }
+
+        synchronized (listenerLock) {
+            return listeners.values().stream()
+                    .anyMatch(list -> list.contains(listener));
+        }
     }
 
     /**
-     * Removes a listener from all priority levels.
+     * Removes every registration equal to the supplied listener, across all priorities.
      *
-     * @param listener the listener to remove
-     * @return {@code true} if the listener was found and removed, {@code false} otherwise
+     * @param listener listener instance to remove
+     * @return {@code true} if at least one registration was removed
      */
     public boolean removeListener(L listener) {
-        return listeners.values().stream()
-                .filter(Objects::nonNull)
-                .anyMatch(list -> list.remove(listener));
+        if (listener == null) {
+            return false;
+        }
+
+        synchronized (listenerLock) {
+            boolean removed = false;
+            for (CopyOnWriteArrayList<L> list : listeners.values()) {
+                removed |= list.removeIf(candidate -> Objects.equals(candidate, listener));
+            }
+            return removed;
+        }
     }
 
     /**
-     * Returns a sorted list of all registered listeners.
-     * <p>
-     * The list is sorted by the listener priority level ({@link ListenerPriority}).
+     * Returns an immutable snapshot of all listeners, ordered by priority.
      *
-     * @return a sorted list of all registered listeners
+     * @return listeners in dispatch order
      */
     public List<L> getListeners() {
         return listeners.entrySet().stream()
@@ -149,115 +164,137 @@ public class ListenersManager<E extends Event, L extends Listener<E>, T> {
     }
 
     /**
-     * Registers an event consumer with the specified priority level and event type.
-     * <p>
-     * Event consumers provide a functional alternative to full listener implementations
-     * for simpler event handling scenarios.
+     * Registers a consumer for one event type. A {@code null} event type denotes
+     * a global consumer that receives every dispatched event.
      *
-     * @param priority the priority level for the consumer
-     * @param eventType the specific event type this consumer handles, must not be {@code null}
-     * @param consumer the event consumer to register, must not be {@code null}
-     * @throws NullPointerException if either priority, eventTypem, or consumer is {@code null}
+     * <p>The same consumer instance may have multiple registrations. Removing it
+     * removes all of them.
+     *
+     * @param priority consumer priority
+     * @param eventType event type, or {@code null} for all event types
+     * @param consumer consumer instance
+     * @throws NullPointerException if priority or consumer is {@code null}
      */
     public void addConsumer(ListenerPriority priority, T eventType, EventConsumer<E, T> consumer) {
-        if (consumer == null) throw new NullPointerException("Consumer is null.");
+        Objects.requireNonNull(priority, "Priority must not be null.");
+        Objects.requireNonNull(consumer, "Consumer must not be null.");
+
         EventConsumerWrapper wrapper = new EventConsumerWrapper(consumer, eventType);
-        consumerWrappers.put(consumer, wrapper);
-        consumers.computeIfAbsent(priority, k -> new LinkedList<>()).add(wrapper);
+        synchronized (consumerLock) {
+            consumers.computeIfAbsent(priority, ignored -> new CopyOnWriteArrayList<>())
+                    .add(wrapper);
+        }
     }
 
     /**
-     * Registers an event consumer with the specified priority level.
-     * <p>
-     * The event type is not specified, so the consumer will receive all events.
+     * Registers a global consumer at the specified priority.
      *
-     * @param priority the priority level for the consumer
-     * @param consumer the event consumer to register, must not be {@code null}
-     * @throws NullPointerException if either priority or consumer is {@code null}
+     * @param priority consumer priority
+     * @param consumer consumer instance
+     * @throws NullPointerException if either argument is {@code null}
      */
     public void addConsumer(ListenerPriority priority, EventConsumer<E, T> consumer) {
         addConsumer(priority, null, consumer);
     }
 
     /**
-     * Registers an event consumer with {@link ListenerPriority#NORMAL} priority.
+     * Registers a consumer for the specified event type at normal priority.
      *
-     * @param eventType the specific event type this consumer handles, must not be {@code null}
-     * @param consumer the event consumer to register, must not be {@code null}
-     * @throws NullPointerException if either eventType or consumer is {@code null}
+     * @param eventType event type, or {@code null} for all event types
+     * @param consumer consumer instance
+     * @throws NullPointerException if consumer is {@code null}
      */
     public void addConsumer(T eventType, EventConsumer<E, T> consumer) {
         addConsumer(DEFAULT_PRIORITY, eventType, consumer);
     }
 
     /**
-     * Registers an event consumer with {@link ListenerPriority#NORMAL} priority.
-     * <p>
-     * The event type is not specified, so the consumer will receive all events.
+     * Registers a global consumer at normal priority.
      *
-     * @param consumer the event consumer to register, must not be {@code null}
+     * @param consumer consumer instance
      * @throws NullPointerException if consumer is {@code null}
      */
     public void addConsumer(EventConsumer<E, T> consumer) {
-        addConsumer((T) null, consumer);
+        addConsumer(DEFAULT_PRIORITY, null, consumer);
     }
 
     /**
-     * Checks if an event consumer is currently registered.
+     * Checks whether a consumer has at least one registration.
      *
-     * @param consumer the event consumer to check
-     * @return {@code true} if the consumer is registered, {@code false} otherwise
+     * @param consumer consumer instance
+     * @return {@code true} if the consumer is registered
      */
     public boolean hasConsumer(EventConsumer<E, T> consumer) {
-        return consumerWrappers.containsKey(consumer);
+        if (consumer == null) {
+            return false;
+        }
+
+        synchronized (consumerLock) {
+            return consumers.values().stream()
+                    .flatMap(List::stream)
+                    .anyMatch(wrapper -> Objects.equals(wrapper.consumer, consumer));
+        }
     }
 
     /**
-     * Removes an event consumer from all priority levels.
+     * Removes every registration equal to the supplied consumer, regardless of
+     * event type or priority.
      *
-     * @param consumer the event consumer to remove
-     * @return {@code true} if the consumer was found and removed, {@code false} otherwise
+     * @param consumer consumer instance to remove
+     * @return {@code true} if at least one registration was removed
      */
     public boolean removeConsumer(EventConsumer<E, T> consumer) {
-        EventConsumerWrapper wrapper = consumerWrappers.remove(consumer);
-        if (wrapper == null) return false;
+        if (consumer == null) {
+            return false;
+        }
 
-        return consumers.values().stream()
-                .filter(Objects::nonNull)
-                .anyMatch(list -> list.remove(wrapper));
+        synchronized (consumerLock) {
+            boolean removed = false;
+            for (CopyOnWriteArrayList<EventConsumerWrapper> list : consumers.values()) {
+                removed |= list.removeIf(wrapper -> Objects.equals(wrapper.consumer, consumer));
+            }
+            return removed;
+        }
     }
 
     /**
-     * Returns a sorted list of all registered event consumers.
-     * <p>
-     * The list is sorted by the consumer priority level ({@link ListenerPriority}).
+     * Returns an immutable snapshot of all consumers, ordered by priority.
      *
-     * @return a sorted list of all registered event consumers
+     * @return consumers in dispatch order
      */
     public List<EventConsumer<E, T>> getConsumers() {
-        return consumers.keySet().stream()
-                .sorted()
-                .map(consumers::get)
-                .flatMap(List::stream)
+        return consumers.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .flatMap(entry -> entry.getValue().stream())
                 .map(wrapper -> wrapper.consumer)
                 .collect(Collectors.toUnmodifiableList());
     }
 
     /**
-     * Returns a sorted list of all registered event consumers that match the given event type.
-     * <p>
-     * The list is sorted by the consumer priority level ({@link ListenerPriority}).
-     * If the event type is {@code null}, all event consumers without an event type are returned.
+     * Returns consumers applicable to the supplied event type.
      *
-     * @param eventType the event type to filter by
-     * @return a sorted list of all registered event consumers that match the given event type
+     * <p>For a non-null type, both consumers registered for that exact type and
+     * global consumers are returned. For {@code null}, only global consumers
+     * are returned.
+     *
+     * @param eventType event type, or {@code null} when dispatching without a type
+     * @return matching consumers in priority and registration order
      */
     public List<EventConsumer<E, T>> getConsumers(T eventType) {
-        if (eventType == null) return getConsumers();
+        if (eventType == null) {
+            return consumers.entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey())
+                    .flatMap(entry -> entry.getValue().stream())
+                    .filter(wrapper -> wrapper.eventType == null)
+                    .map(wrapper -> wrapper.consumer)
+                    .collect(Collectors.toUnmodifiableList());
+        }
+
         return consumers.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .flatMap(entry -> entry.getValue().stream())
-                .filter(wrapper -> Objects.equals(wrapper.eventType, eventType) || wrapper.eventType == null)
+                .filter(wrapper -> Objects.equals(wrapper.eventType, eventType)
+                        || wrapper.eventType == null)
                 .map(wrapper -> wrapper.consumer)
                 .collect(Collectors.toUnmodifiableList());
     }
