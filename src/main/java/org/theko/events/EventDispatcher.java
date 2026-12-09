@@ -25,8 +25,8 @@
 package org.theko.events;
 
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.List;
+import java.util.ListIterator;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -223,9 +223,10 @@ public class EventDispatcher<E extends Event, L extends Listener<E>, T>
     }
 
     private void handleException(L listener, E event, Throwable exception) {
-        Iterator<ExceptionHandlerWrapper<?>> iterator = exceptionHandlers.descendingIterator();
-        while (iterator.hasNext()) {
-            ExceptionHandlerWrapper<?> wrapper = iterator.next();
+        ListIterator<ExceptionHandlerWrapper<?>> iterator =
+                exceptionHandlers.listIterator(exceptionHandlers.size());
+        while (iterator.hasPrevious()) {
+            ExceptionHandlerWrapper<?> wrapper = iterator.previous();
             if (!wrapper.canHandle(exception)) {
                 continue;
             }
