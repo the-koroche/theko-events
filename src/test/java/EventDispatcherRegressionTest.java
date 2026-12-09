@@ -8,6 +8,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
@@ -108,7 +109,7 @@ class EventDispatcherRegressionTest {
     }
 
     @Test
-    void consumeIsAtomicAcrossThreads() throws InterruptedException, ExecutionException {
+    void consumeIsAtomicAcrossThreads() throws InterruptedException, ExecutionException, TimeoutException {
         ProbeEvent event = new ProbeEvent();
         int workers = 16;
         ExecutorService executor = Executors.newFixedThreadPool(workers);
