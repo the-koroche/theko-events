@@ -133,9 +133,9 @@ public interface ListenersManageable<E extends Event, L extends Listener<E>, T> 
      * for simpler event handling scenarios.
      *
      * @param priority the priority level for the consumer
-     * @param eventType the specific event type this consumer handles, must not be {@code null}
+     * @param eventType the event type, or {@code null} to register a global consumer
      * @param consumer the event consumer to register, must not be {@code null}
-     * @throws NullPointerException if either priority, eventTypem, or consumer is {@code null}
+     * @throws NullPointerException if priority or consumer is {@code null}
      */
     default void addConsumer(ListenerPriority priority, T eventType, EventConsumer<E, T> consumer) {
         getListenersManager().addConsumer(priority, eventType, consumer);
@@ -157,9 +157,9 @@ public interface ListenersManageable<E extends Event, L extends Listener<E>, T> 
     /**
      * Registers an event consumer with {@link ListenerPriority#NORMAL} priority.
      *
-     * @param eventType the specific event type this consumer handles, must not be {@code null}
+     * @param eventType the event type, or {@code null} to register a global consumer
      * @param consumer the event consumer to register, must not be {@code null}
-     * @throws NullPointerException if either eventType or consumer is {@code null}
+     * @throws NullPointerException if consumer is {@code null}
      */
     default void addConsumer(T eventType, EventConsumer<E, T> consumer) {
         getListenersManager().addConsumer(eventType, consumer);
