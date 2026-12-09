@@ -39,7 +39,7 @@ package org.theko.events;
  * @author Theko
  * @since 1.0
  */
-public final class ListenerPriority implements Comparable<ListenerPriority> {
+public class ListenerPriority implements Comparable<ListenerPriority> {
 
     /** Critical priority (0). */
     public static final ListenerPriority CRITICAL = new ListenerPriority(0);
@@ -103,7 +103,7 @@ public final class ListenerPriority implements Comparable<ListenerPriority> {
         if (this == object) {
             return true;
         }
-        if (!(object instanceof ListenerPriority)) {
+        if (object == null || getClass() != object.getClass()) {
             return false;
         }
         ListenerPriority that = (ListenerPriority) object;
